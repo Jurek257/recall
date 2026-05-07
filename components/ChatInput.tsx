@@ -8,9 +8,10 @@ import {
 } from 'react-native';
 interface ChatInputProps {
   onSend: (text: string) => void;
+  disabled?: boolean;
 }
 
-export default function ChatInput({ onSend }: ChatInputProps) {
+export default function ChatInput({ onSend, disabled = false }: ChatInputProps) {
   const [text, setText] = useState<string>('');
 
   function handleSend(): void {
@@ -33,11 +34,12 @@ export default function ChatInput({ onSend }: ChatInputProps) {
         blurOnSubmit={false}
         multiline={false}
         maxLength={2000}
+        editable={!disabled}
       />
       <TouchableOpacity
-        style={[styles.sendButton, !text.trim() && styles.sendButtonDisabled]}
+        style={[styles.sendButton, (!text.trim() || disabled) && styles.sendButtonDisabled]}
         onPress={handleSend}
-        disabled={!text.trim()}
+        disabled={!text.trim() || disabled}
         activeOpacity={0.7}
       >
         <Text style={styles.sendLabel}>↑</Text>

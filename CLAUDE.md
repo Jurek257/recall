@@ -9,11 +9,17 @@ across all sessions. Core differentiator: persistent memory layer.
 - Supabase (PostgreSQL + pgvector + Auth)
 - Google Gemini API (primary model)
 - Claude API, OpenAI API (model switcher)
+- expo-router (file-based navigation)
+- react-native-keyboard-aware-scroll-view (keyboard handling)
+- expo-navigation-bar (system navbar control)
+- expo-secure-store (secure API key storage)
 
 ## Architecture
 - components/ — reusable UI components
 - app/ — screens (Expo Router file-based)
-- lib/ — supabase client, api calls, memory logic
+- lib/gemini.ts — Gemini API client
+- lib/memory.ts — memory extraction and retrieval (planned)
+- lib/supabase.ts — Supabase client (planned)
 - types/ — shared TypeScript interfaces
 
 ## Core Types
@@ -46,4 +52,20 @@ interface Memory {
 - Small focused components (max 100 lines)
 
 ## Current Status
-Phase 1: Building Chat UI (no API yet, mock data only)
+✅ Phase 1: Chat UI complete
+- Dark theme (#0f0f0f)
+- ChatBubble, ChatInput, ModelSelector components
+- FlatList with mock messages
+- KeyboardAwareScrollView working
+- ModelSelector cycles Gemini → Claude → GPT-4o
+
+🔄 Phase 2: Gemini API integration (current)
+- Connect Gemini Flash API
+- Replace mock messages with real responses
+- Add loading state
+- Secure API key storage via expo-secure-store
+
+⬜ Phase 3: Auth + Supabase
+⬜ Phase 4: Long-term memory layer
+⬜ Phase 5: Multi-model switcher (Claude, GPT)
+⬜ Phase 6: Polish + release
