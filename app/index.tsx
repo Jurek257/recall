@@ -3,15 +3,16 @@ import {
   View,
   StyleSheet,
   ListRenderItemInfo,
+  TouchableOpacity,
+  Text,
 } from 'react-native';
 import { KeyboardAwareFlatList } from 'react-native-keyboard-aware-scroll-view';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ChatBubble from '../components/ChatBubble';
 import ChatInput from '../components/ChatInput';
 import ModelSelector from '../components/ModelSelector';
-import ApiKeyModal from '../components/ApiKeyModal';
-import { sendMessage as callGemini } from '../lib/gemini';
-import { getApiKey } from '../lib/storage';
+import TypingIndicator from '../components/TypingIndicator';
+import { callChat, signOut } from '../lib/supabase';
 import { Message, Model } from '../types';
 
 const TYPING_ID = '__typing__';
@@ -28,20 +29,8 @@ export default function ChatScreen() {
   const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE]);
   const [selectedModel, setSelectedModel] = useState<Model>('gemini');
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [apiKey, setApiKey] = useState<string | null>(null);
-  const [showModal, setShowModal] = useState<boolean>(false);
   const flatListRef = useRef<KeyboardAwareFlatList>(null);
   const { top } = useSafeAreaInsets();
-
-  useEffect(() => {
-    getApiKey().then((key) => {
-      if (key) {
-        setApiKey(key);
-      } else {
-        setShowModal(true);
-      }
-    });
-  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -50,22 +39,11 @@ export default function ChatScreen() {
     return () => clearTimeout(timer);
   }, [messages.length]);
 
-  function addMessage(msg: Message): void {
-    setMessages((prev) => [...prev, msg]);
-  }
-
   function replaceTypingWith(msg: Message): void {
-    setMessages((prev) =>
-      prev.map((m) => (m.id === TYPING_ID ? msg : m)),
-    );
+    setMessages((prev) => prev.map((m) => (m.id === TYPING_ID ? msg : m)));
   }
 
   async function handleSend(text: string): Promise<void> {
-    if (!apiKey) {
-      setShowModal(true);
-      return;
-    }
-
     const userMessage: Message = {
       id: Date.now().toString(),
       role: 'user',
@@ -82,16 +60,12 @@ export default function ChatScreen() {
       model: selectedModel,
     };
 
-    addMessage(userMessage);
-    setIsLoading(true);
-    // Add typing indicator after user message is in state
-    setMessages((prev) => [...prev, typingIndicator]);
-
-    // Build history to send: all messages including new user message, minus typing
     const history = [...messages, userMessage];
+    setMessages((prev) => [...prev, userMessage, typingIndicator]);
+    setIsLoading(true);
 
     try {
-      const responseText = await callGemini(history, apiKey);
+      const responseText = await callChat(history);
       replaceTypingWith({
         id: Date.now().toString(),
         role: 'assistant',
@@ -120,18 +94,21 @@ export default function ChatScreen() {
     });
   }
 
-  function handleKeySaved(): void {
-    setShowModal(false);
-    getApiKey().then((key) => setApiKey(key));
-  }
-
   function renderMessage({ item }: ListRenderItemInfo<Message>) {
+    if (item.id === TYPING_ID) return <TypingIndicator />;
     return <ChatBubble message={item} />;
   }
 
   return (
     <View style={[styles.root, { paddingTop: top }]}>
-      <ModelSelector selectedModel={selectedModel} onPress={handleModelPress} />
+      {/* Header row: ModelSelector centered, sign-out button pinned top-right */}
+      <View style={styles.header}>
+        <ModelSelector selectedModel={selectedModel} onPress={handleModelPress} />
+        <TouchableOpacity style={styles.signOutBtn} onPress={signOut} activeOpacity={0.6}>
+          <Text style={styles.signOutText}>Sign out</Text>
+        </TouchableOpacity>
+      </View>
+
       <KeyboardAwareFlatList
         ref={flatListRef}
         data={messages}
@@ -148,7 +125,6 @@ export default function ChatScreen() {
         }
       />
       <ChatInput onSend={handleSend} disabled={isLoading} />
-      <ApiKeyModal visible={showModal} onKeySaved={handleKeySaved} />
     </View>
   );
 }
@@ -157,6 +133,20 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#0f0f0f',
+  },
+  header: {
+    position: 'relative',
+  },
+  signOutBtn: {
+    position: 'absolute',
+    right: 14,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  signOutText: {
+    color: '#555555',
+    fontSize: 13,
   },
   list: {
     flex: 1,

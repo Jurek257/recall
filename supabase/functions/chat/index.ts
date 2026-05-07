@@ -1,4 +1,5 @@
 import '@supabase/functions-js/edge-runtime.d.ts';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
@@ -14,7 +15,6 @@ const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
-// Our app uses "assistant"; Gemini requires "model" for AI turns.
 type AppRole = 'user' | 'assistant';
 type GeminiRole = 'user' | 'model';
 
@@ -61,7 +61,6 @@ function json(body: unknown, status: number): Response {
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
-  // Handle CORS preflight — browsers send OPTIONS before the real POST
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
@@ -69,6 +68,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') {
     return json({ error: 'Method not allowed' }, 405);
   }
+
+  // --- JWT verification ---
+  // SUPABASE_URL and SUPABASE_ANON_KEY are auto-injected by the Supabase runtime.
+  // We create a client that forwards the caller's Authorization header.
+  // supabase.auth.getUser() sends the token to Supabase Auth for validation:
+  // it checks the JWT signature, expiry, and revocation status server-side.
+  const authHeader = req.headers.get('Authorization');
+  if (!authHeader) {
+    return json({ error: 'Missing Authorization header' }, 401);
+  }
+
+  const supabaseClient = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_ANON_KEY')!,
+    {
+      global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false },
+    },
+  );
+
+  const { data: { user }, error: authError } = await supabaseClient.auth.getUser();
+  if (authError || !user) {
+    return json({ error: 'Unauthorized' }, 401);
+  }
+
+  const userId = user.id;
+  // --- end JWT verification ---
 
   const apiKey = Deno.env.get('GEMINI_API_KEY');
   if (!apiKey) {
@@ -117,5 +143,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ error: 'Empty response from Gemini' }, 502);
   }
 
-  return json({ text }, 200);
+  // userId included now — will be used for memory queries in Phase 4
+  return json({ text, userId }, 200);
 });
