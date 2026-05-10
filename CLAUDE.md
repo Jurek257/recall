@@ -19,9 +19,11 @@ across all sessions. Core differentiator: persistent memory layer.
 - app/ — screens (Expo Router file-based)
 - lib/gemini.ts — Gemini API client (direct, not used in production)
 - lib/supabase.ts — Supabase client + callChat() function
-- lib/memory.ts — memory extraction and retrieval (planned)
+- lib/memory.ts — memory extraction and retrieval (in progress)
 - lib/storage.ts — SecureStore helpers (installed, not used)
 - supabase/functions/chat/ — Edge Function: receives messages → calls Gemini → returns response
+- supabase/functions/generate-embedding/ — Edge Function: text → vector(768) via Gemini text-embedding-004
+- supabase/functions/extract-facts/ — Edge Function: message → string[] of user facts via Gemini
 - types/ — shared TypeScript interfaces
 
 ## Infrastructure
@@ -44,25 +46,21 @@ interface Memory {
   user_id: string
   content: string
   embedding: number[]
+  model: string
   created_at: Date
 }
-The fix is a Supabase dashboard config change — no code needed.
 
-Go to Supabase Dashboard → Authentication → URL Configuration and add these two entries to Redirect URLs:
-
-
-exp://**
-recall://**
-Also change the Site URL from localhost:3000 to recall:// (or leave it as-is and just ensure the redirect URLs above are added — the redirect URLs list takes priority).
-
-The root cause: makeRedirectUri({ scheme: 'recall' }) produces exp://192.168.x.x:8081/-- when running in Expo Go. Supabase validates redirect URIs against its allowlist and rejected that URL, so it fell back to the Site URL (localhost:3000). Adding exp://** covers any Expo Go device/IP combination.
-
-After saving those changes in the dashboard, try signing in again — the browser should redirect back to the app instead of hitting localhost.
 ## Memory Pipeline
 1. User sends message
-2. Extract facts via LLM → save to Supabase memories table
-3. On next message → similarity search → inject top-5 into system prompt
-4. LLM responds with full user context
+2. Similarity search in memories table → inject top-5 into system prompt
+3. LLM responds with full user context
+4. Async (non-blocking): extract facts from message → generate embeddings → save to memories table
+
+## Database
+- Table: memories (id, user_id, content, embedding vector(768), model, created_at, updated_at)
+- Function: match_memories(query_embedding, user_id, match_count) → returns top-k by cosine similarity
+- RLS enabled: users see only their own memories
+- Index: ivfflat on embedding column for fast similarity search
 
 ## Code Style
 - Always TypeScript, no any
@@ -85,11 +83,18 @@ After saving those changes in the dashboard, try signing in again — the browse
 - Error handling (network errors shown as assistant bubble)
 - API key secure on server, not in app
 
-🔄 Phase 3: Auth + Supabase (current)
+✅ Phase 3: Auth + Supabase complete
 - Google OAuth login
-- Save message history to DB per user
+- Message history saved to DB per user
 - Row Level Security — users see only their data
 
-⬜ Phase 4: Long-term memory layer
+🔄 Phase 4: Long-term memory layer (current)
+- memories table + pgvector created ✅
+- generate-embedding Edge Function deployed ✅
+- extract-facts Edge Function deployed ✅
+- lib/memory.ts client wrapper — in progress
+- Inject memories into chat system prompt — pending
+- Async fact extraction after each message — pending
+
 ⬜ Phase 5: Multi-model switcher (Claude, GPT)
 ⬜ Phase 6: Polish + release

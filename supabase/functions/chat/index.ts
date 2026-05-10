@@ -102,19 +102,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   let messages: AppMessage[];
+  let memories: string[] = [];
   try {
     const body = await req.json();
     messages = body.messages;
     if (!Array.isArray(messages) || messages.length === 0) {
       throw new Error('messages must be a non-empty array');
     }
+    if (Array.isArray(body.memories)) {
+      memories = body.memories.filter((m: unknown) => typeof m === 'string');
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Invalid request body';
     return json({ error: msg }, 400);
   }
 
+  const systemPrompt = memories.length > 0
+    ? `${SYSTEM_PROMPT}\n\nWhat you know about the user:\n${memories.join('\n')}`
+    : SYSTEM_PROMPT;
+
   const geminiBody: GeminiRequestBody = {
-    system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+    system_instruction: { parts: [{ text: systemPrompt }] },
     contents: messages.map((m) => ({
       role: toGeminiRole(m.role),
       parts: [{ text: m.text }],

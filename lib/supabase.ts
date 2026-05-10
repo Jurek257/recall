@@ -26,7 +26,7 @@ interface ChatResponse {
   error?: string;
 }
 
-export async function callChat(messages: Message[]): Promise<string> {
+export async function callChat(messages: Message[], memories: string[] = []): Promise<string> {
   const { data: { session } } = await supabase.auth.getSession();
   // User's access token lets the Edge Function verify identity via Supabase Auth.
   // Falls back to anon key if called unauthenticated (shouldn't happen after login gate).
@@ -42,7 +42,7 @@ export async function callChat(messages: Message[]): Promise<string> {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ messages }),
+      body: JSON.stringify({ messages, memories }),
     });
   } catch {
     throw new Error('Network error — check your internet connection.');
@@ -62,27 +62,41 @@ export async function callChat(messages: Message[]): Promise<string> {
 }
 
 export async function signInWithGoogle(): Promise<void> {
-  // recall:// matches the scheme in app.json.
-  // In Expo Go this becomes exp://192.168.x.x:8081/--
   const redirectTo = makeRedirectUri({ scheme: 'recall' });
+  console.log('[OAuth] redirectTo:', redirectTo);
 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
       redirectTo,
-      skipBrowserRedirect: true, // we open the browser manually below
+      skipBrowserRedirect: true,
     },
   });
 
   if (error) throw error;
   if (!data.url) throw new Error('No OAuth URL returned from Supabase');
 
-  // Open Google sign-in page in the system browser
   const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+  console.log('[OAuth] result.type:', result.type);
+  if (result.type === 'success') {
+    console.log('[OAuth] result.url:', result.url);
+  }
 
   if (result.type === 'success') {
-    // Exchange the auth code Supabase put in the redirect URL for a real session
-    await supabase.auth.exchangeCodeForSession(result.url);
+    const url = result.url;
+    if (url.includes('access_token=')) {
+      // Implicit flow: tokens are in the URL hash fragment
+      const hash = url.split('#')[1] ?? '';
+      const params = new URLSearchParams(hash);
+      const access_token = params.get('access_token') ?? '';
+      const refresh_token = params.get('refresh_token') ?? '';
+      const { error: sessionError } = await supabase.auth.setSession({ access_token, refresh_token });
+      if (sessionError) console.error('[OAuth] setSession error:', sessionError.message);
+    } else {
+      // PKCE flow: exchange auth code for session
+      const { error: sessionError } = await supabase.auth.exchangeCodeForSession(url);
+      if (sessionError) console.error('[OAuth] exchangeCodeForSession error:', sessionError.message);
+    }
   }
 }
 
